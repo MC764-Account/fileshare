@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "fileshare",
+  "version": "1.0.1+26.4.1",
+  "name": "FileShare",
+  "description": "Share files by a share code through Mineccraft.",
+  "authors": [
+    "MCQMH"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.mcqmh.fileshare.FileShareMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4.1",
+    "java": ">=25",
+    "fabric-api": ">=0.170.0",
+    "fabric-command-api-v2": "*",
+    "fabric-message-api-v1": "*"
+  }
+}
