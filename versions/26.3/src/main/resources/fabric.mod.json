@@ -8,6 +8,7 @@
     "MCQMH"
   ],
   "license": "MIT",
+  "icon": "assets/sharefiles/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": [
