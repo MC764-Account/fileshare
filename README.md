@@ -9,7 +9,7 @@ Share a file with the player you are playing with by sending a share code in cha
 | `fileshare-1.0.2+26.1.jar` | 26.1, 26.1.1, 26.1.2 | 0.155.5+ |
 | `fileshare-1.0.2+26.2.jar` | 26.2 | 0.161.2+ |
 | `fileshare-1.0.2+26.3.jar` | 26.3 | 0.170.0+ |
-| `fileshare-1.0.2+26.4.jar` | 26.4, 26.4.1 | 0.170.0+ |
+| `fileshare-1.0.2+26.4.jar` | 26.4, 26.4.1 | 0.169.5+ |
 
 Fabric Loader 0.20.1+ and Java 25 are required. The mod id is `sharefiles`, so remove any older `fileshare` jar before installing.
 
