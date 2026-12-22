@@ -83,7 +83,7 @@ Alex is getting world.zip from you.[Deny]
 
 ## Pausing and cancelling
 
-The sender keeps serving unless the file is shared again. Pausing only applies to what you pull: `pause @a` freezes every download and leaves your own shares untouched.
+Pausing applies only to what you pull: `pause @a` freezes every download and leaves your own shares untouched. A share stays published as long as the game runs; sharing the same path again just prints the same code.
 
 A paused download keeps its `.part` and resumes with `resume`. Cancelling deletes the `.part`. When a sender goes away mid-transfer the receiver prints `MCQMH cancelled the share of world.zip.` and drops the partial file.
 
