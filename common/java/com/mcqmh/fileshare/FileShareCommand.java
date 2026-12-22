@@ -3,6 +3,7 @@ package com.mcqmh.fileshare;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
@@ -23,7 +24,7 @@ public final class FileShareCommand {
     }
 
     public static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-        dispatcher.register(Compat.lit("fileshare")
+        dispatcher.register(Compat.lit("sharefiles")
                 .then(Compat.lit("share")
                         .then(Compat.arg("path", StringArgumentType.greedyString())
                                 .executes(FileShareCommand::share)))
@@ -42,74 +43,72 @@ public final class FileShareCommand {
                         .then(Compat.arg("address", StringArgumentType.word())
                                 .executes(context -> setIp(context, StringArgumentType.getString(context, "address")))))
                 .then(Compat.lit("status").executes(FileShareCommand::status))
-                .then(Compat.lit("pause")
-                        .executes(FileShareCommand::pause)
-                        .then(task().executes(FileShareCommand::pauseTask)))
-                .then(Compat.lit("resume")
-                        .executes(FileShareCommand::resume)
-                        .then(task().executes(FileShareCommand::resumeTask)))
-                .then(Compat.lit("stop")
-                        .executes(FileShareCommand::stop)
-                        .then(task().executes(FileShareCommand::stopTask))));
+                .then(Compat.lit("list").executes(FileShareCommand::list))
+                .then(Compat.lit("deny")
+                        .then(Compat.arg("file", StringArgumentType.greedyString())
+                                .executes(FileShareCommand::deny)))
+                .then(action("pause"))
+                .then(action("resume"))
+                .then(action("cancel")));
     }
 
-    private static RequiredArgumentBuilder<FabricClientCommandSource, String> task() {
-        return Compat.arg("task", StringArgumentType.greedyString())
-                .suggests(FileShareCommand::suggestTask);
+    private static LiteralArgumentBuilder<FabricClientCommandSource> action(String name) {
+        return Compat.lit(name)
+                .then(Compat.arg("target", StringArgumentType.word())
+                        .suggests(FileShareCommand::suggestTarget)
+                        .executes(context -> run(context, name))
+                        .then(Compat.arg("rest", StringArgumentType.greedyString())
+                                .suggests(FileShareCommand::suggestRest)
+                                .executes(context -> run(context, name))));
     }
 
-    private static CompletableFuture<Suggestions> suggestTask(CommandContext<FabricClientCommandSource> context,
-                                                              SuggestionsBuilder builder) {
-        for (String option : taskOptions(builder.getRemaining())) {
+    private static CompletableFuture<Suggestions> suggestTarget(CommandContext<FabricClientCommandSource> context,
+                                                                SuggestionsBuilder builder) {
+        String text = builder.getRemaining();
+        for (String option : targetOptions(text)) {
             builder.suggest(option);
         }
         return builder.buildFuture();
     }
 
-    static List<String> taskOptions(String rest) {
+    static List<String> targetOptions(String text) {
         List<String> options = new ArrayList<>();
-        String text = rest;
-        int space = text.indexOf(' ');
-        if (space < 0) {
-            if (starts("out:", text) && !text.equalsIgnoreCase("out:")) {
-                options.add("out:");
+        for (String fixed : new String[]{"@a", "@task"}) {
+            if (starts(fixed, text)) {
+                options.add(fixed);
             }
-            if (text.toLowerCase(Locale.ROOT).startsWith("out:")) {
-                String prefix = text.substring(4);
-                for (ShareRegistry.Entry entry : ShareRegistry.all()) {
-                    if (starts(entry.name(), prefix)) {
-                        options.add("out:" + entry.name());
-                    }
-                }
-                return options;
-            }
-            for (String player : players()) {
-                if (starts(player, text)) {
-                    options.add(player);
-                }
-            }
-            return options;
         }
-        String player = text.substring(0, space);
-        String tail = text.substring(space + 1);
-        if (tail.isEmpty()) {
-            options.add(player + " in:");
-            return options;
-        }
-        String lower = tail.toLowerCase(Locale.ROOT);
-        if (!lower.startsWith("in:")) {
-            if (starts("in:", tail)) {
-                options.add(player + " in:");
-            }
-            return options;
-        }
-        String prefix = tail.substring(3).trim();
-        for (String name : TransferClient.names(player)) {
-            if (starts(name, prefix)) {
-                options.add(player + " in:" + name);
+        for (String player : players()) {
+            if (starts(player, text)) {
+                options.add(player);
             }
         }
         return options;
+    }
+
+    private static CompletableFuture<Suggestions> suggestRest(CommandContext<FabricClientCommandSource> context,
+                                                              SuggestionsBuilder builder) {
+        String target = StringArgumentType.getString(context, "target");
+        String text = builder.getRemaining();
+        List<String> options = new ArrayList<>();
+        if (!target.equalsIgnoreCase("@a") && !target.equalsIgnoreCase("@task")) {
+            if (starts("in:", text)) {
+                options.add("in:");
+            }
+            String lower = text.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("in:")) {
+                String prefix = text.substring(3).trim();
+                for (String name : TransferClient.names(target)) {
+                    if (starts(name, prefix)) {
+                        options.add("in:" + name);
+                    }
+                }
+            }
+        }
+        for (String option : options) {
+            builder.suggest(option);
+        }
+        return builder.buildFuture();
     }
 
     private static boolean starts(String value, String prefix) {
@@ -134,17 +133,10 @@ public final class FileShareCommand {
         try {
             LocalPlayer self = Minecraft.getInstance().player;
             if (self != null) {
-                String name = Compat.gameName(self);
-                if (!name.isEmpty() && !list.contains(name)) {
-                    list.add(name);
-                }
+                list.remove(Compat.gameName(self));
+                list.remove(Compat.name(self));
             }
         } catch (Throwable ignored) {
-        }
-        for (String owner : TransferClient.owners()) {
-            if (!list.contains(owner)) {
-                list.add(owner);
-            }
         }
         return list;
     }
@@ -173,8 +165,7 @@ public final class FileShareCommand {
             }
             ShareRegistry.retarget(entry, Net.pick(), HttpFileServer.port());
             ShareRegistry.setPaused(ShareRegistry.byId(entry.id), false);
-            source.sendFeedback(Component.literal(Msg.SUCCESS_HEAD)
-                    .append(Component.literal("\n"))
+            source.sendFeedback(Component.literal(entry.name() + " is shared.Key:")
                     .append(Msg.code(ShareRegistry.codeOf(entry))));
             return 1;
         } catch (ShareRegistry.TooBigException e) {
@@ -290,176 +281,131 @@ public final class FileShareCommand {
         return 1;
     }
 
-    private static final class Task {
-        final boolean out;
-        final String player;
-        final String file;
-
-        Task(boolean out, String player, String file) {
-            this.out = out;
-            this.player = player;
-            this.file = file;
-        }
-    }
-
-    private static Task task(String raw) {
-        String value = raw == null ? "" : raw.trim();
-        String lower = value.toLowerCase(java.util.Locale.ROOT);
-        if (lower.startsWith("out:")) {
-            String file = value.substring(4).trim();
-            return file.isEmpty() ? null : new Task(true, "", file);
-        }
-        int marker = lower.indexOf(" in:");
-        if (marker > 0) {
-            String player = value.substring(0, marker).trim();
-            String file = value.substring(marker + 4).trim();
-            if (player.isEmpty() || file.isEmpty()) {
-                return null;
-            }
-            return new Task(false, player, file);
-        }
-        return null;
-    }
-
-    private static List<ShareRegistry.Entry> owned(String file) {
-        List<ShareRegistry.Entry> list = new java.util.ArrayList<>();
-        for (ShareRegistry.Entry entry : ShareRegistry.all()) {
-            if (Wild.match(file, entry.name()) || Wild.match(file, entry.path)) {
-                list.add(entry);
-            }
-        }
-        return list;
-    }
-
-    private static int pause(CommandContext<FabricClientCommandSource> context) {
+    private static int list(CommandContext<FabricClientCommandSource> context) {
         FabricClientCommandSource source = context.getSource();
-        Config.paused = true;
-        HttpFileServer.stop();
-        Upnp.removeAll();
-        for (ShareRegistry.Entry entry : ShareRegistry.all()) {
-            HttpFileServer.abort(entry.id);
-        }
-        source.sendFeedback(Component.literal(Msg.PAUSE));
-        return 1;
-    }
-
-    private static int resume(CommandContext<FabricClientCommandSource> context) {
-        FabricClientCommandSource source = context.getSource();
-        Config.paused = false;
-        if (!HttpFileServer.start()) {
-            Config.paused = true;
-            source.sendFeedback(Component.literal(Msg.SERVER_FAIL));
+        List<Queue.Item> items = Queue.all();
+        if (items.isEmpty()) {
+            source.sendFeedback(Component.literal(Msg.NO_TASKS));
             return 0;
         }
-        Upnp.prewarm(HttpFileServer.port());
-        for (ShareRegistry.Entry entry : ShareRegistry.all()) {
-            if (entry.paused) {
-                ShareRegistry.setPaused(entry, false);
-            }
+        for (int i = items.size() - 1; i >= 0; i--) {
+            Queue.Item item = items.get(i);
+            String owner = item.owner.isEmpty() ? "?" : item.owner;
+            String name = item.name.isEmpty() ? "?" : item.name;
+            source.sendFeedback(Component.literal(item.number + ". " + owner + " : " + name
+                    + "  " + (item.getting ? "getting" : "waiting")));
         }
-        TransferClient.resumeIn("*", "*");
-        source.sendFeedback(Component.literal(Msg.RESUME));
         return 1;
     }
 
-    private static int stop(CommandContext<FabricClientCommandSource> context) {
-        Config.paused = true;
-        HttpFileServer.stop();
-        Upnp.removeAll();
-        for (ShareRegistry.Entry entry : ShareRegistry.all()) {
-            ShareRegistry.remove(entry);
-            HttpFileServer.abort(entry.id);
-        }
-        context.getSource().sendFeedback(Component.literal(Msg.STOP));
-        return 1;
-    }
-
-    private static int pauseTask(CommandContext<FabricClientCommandSource> context) {
+    private static int deny(CommandContext<FabricClientCommandSource> context) {
         FabricClientCommandSource source = context.getSource();
-        Task task = task(StringArgumentType.getString(context, "task"));
-        if (task == null) {
-            source.sendFeedback(Component.literal(Msg.BAD_TASK));
+        String file = StringArgumentType.getString(context, "file");
+        int count = 0;
+        for (ShareRegistry.Entry entry : ShareRegistry.all()) {
+            if (!Wild.match(file, entry.name()) && !Wild.match(file, entry.path)) {
+                continue;
+            }
+            HttpFileServer.abort(entry.id);
+            count++;
+            source.sendFeedback(Component.literal(String.format(Msg.DENIED, entry.name())));
+        }
+        if (count == 0) {
+            source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, file)));
             return 0;
         }
-        if (!task.out) {
-            int state = TransferClient.pauseIn(task.player, task.file);
+        return 1;
+    }
+
+    private static int run(CommandContext<FabricClientCommandSource> context, String action) {
+        FabricClientCommandSource source = context.getSource();
+        String target = StringArgumentType.getString(context, "target");
+        String rest = "";
+        try {
+            rest = StringArgumentType.getString(context, "rest").trim();
+        } catch (Exception ignored) {
+        }
+        if (target.equalsIgnoreCase("@a")) {
+            int count = 0;
+            if (action.equals("pause")) {
+                count = TransferClient.pauseAll();
+            } else if (action.equals("resume")) {
+                count = TransferClient.resumeAll();
+            } else {
+                count = TransferClient.stopAll();
+            }
+            if (count == 0) {
+                source.sendFeedback(Component.literal(Msg.NOTHING_DOWNLOADING));
+                return 0;
+            }
+            String message = action.equals("pause") ? Msg.ALL_PAUSED : action.equals("resume") ? Msg.ALL_RESUMED : Msg.ALL_CANCELLED;
+            source.sendFeedback(Component.literal(message));
+            return 1;
+        }
+        if (target.equalsIgnoreCase("@task")) {
+            if (rest.isEmpty() || !rest.chars().allMatch(Character::isDigit)) {
+                source.sendFeedback(Component.literal(Msg.BAD_SELECTOR));
+                return 0;
+            }
+            Queue.Item item = Queue.byNumber(Integer.parseInt(rest));
+            if (item == null || item.name.isEmpty()) {
+                source.sendFeedback(Component.literal(String.format(Msg.NO_TASK_NUMBER, rest)));
+                return 0;
+            }
+            String tag = item.number + " (" + item.name + ")";
+            if (action.equals("pause")) {
+                if (TransferClient.pauseIn(item.owner, item.name) == 0) {
+                    source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, item.name)));
+                    return 0;
+                }
+                source.sendFeedback(Component.literal("Task " + tag + " paused."));
+                return 1;
+            }
+            if (action.equals("resume")) {
+                if (TransferClient.resumeIn(item.owner, item.name) == 0) {
+                    source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, item.name)));
+                    return 0;
+                }
+                source.sendFeedback(Component.literal("Task " + tag + " resumed."));
+                return 1;
+            }
+            item.cancelled = true;
+            Queue.remove(item);
+            TransferClient.stopIn(item.owner, item.name);
+            source.sendFeedback(Component.literal("Task " + tag + " cancelled."));
+            return 1;
+        }
+        if (!rest.toLowerCase(Locale.ROOT).startsWith("in:")) {
+            source.sendFeedback(Component.literal(Msg.BAD_SELECTOR));
+            return 0;
+        }
+        String file = rest.substring(3).trim();
+        if (file.isEmpty()) {
+            source.sendFeedback(Component.literal(Msg.BAD_SELECTOR));
+            return 0;
+        }
+        if (action.equals("pause")) {
+            int state = TransferClient.pauseIn(target, file);
             if (state == 0) {
-                source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, task.player + " in:" + task.file)));
+                source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, target + " in:" + file)));
                 return 0;
             }
             if (state == 2) {
-                source.sendFeedback(Component.literal(String.format(Msg.PAUSE_ALREADY, task.file)));
+                source.sendFeedback(Component.literal(String.format(Msg.PAUSE_ALREADY, file)));
                 return 1;
             }
             return 1;
         }
-        List<ShareRegistry.Entry> matches = owned(task.file);
-        if (matches.isEmpty()) {
-            source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, "out:" + task.file)));
-            return 0;
-        }
-        for (ShareRegistry.Entry entry : matches) {
-            if (entry.paused) {
-                source.sendFeedback(Component.literal(String.format(Msg.PAUSE_ALREADY, entry.name())));
-                continue;
-            }
-            ShareRegistry.setPaused(entry, true);
-            HttpFileServer.abort(entry.id);
-            source.sendFeedback(Component.literal(String.format(Msg.PAUSE_ONE, entry.name())));
-        }
-        return 1;
-    }
-
-    private static int resumeTask(CommandContext<FabricClientCommandSource> context) {
-        FabricClientCommandSource source = context.getSource();
-        Task task = task(StringArgumentType.getString(context, "task"));
-        if (task == null) {
-            source.sendFeedback(Component.literal(Msg.BAD_TASK));
-            return 0;
-        }
-        if (!task.out) {
-            if (TransferClient.resumeIn(task.player, task.file) == 0) {
-                source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, task.player + " in:" + task.file)));
+        if (action.equals("resume")) {
+            if (TransferClient.resumeIn(target, file) == 0) {
+                source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, target + " in:" + file)));
                 return 0;
             }
             return 1;
         }
-        List<ShareRegistry.Entry> matches = owned(task.file);
-        if (matches.isEmpty()) {
-            source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, "out:" + task.file)));
+        if (TransferClient.stopIn(target, file) == 0) {
+            source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, target + " in:" + file)));
             return 0;
-        }
-        for (ShareRegistry.Entry entry : matches) {
-            ShareRegistry.setPaused(entry, false);
-            source.sendFeedback(Component.literal(String.format(Msg.RESUME_ONE, entry.name())));
-        }
-        return 1;
-    }
-
-    private static int stopTask(CommandContext<FabricClientCommandSource> context) {
-        FabricClientCommandSource source = context.getSource();
-        Task task = task(StringArgumentType.getString(context, "task"));
-        if (task == null) {
-            source.sendFeedback(Component.literal(Msg.BAD_TASK));
-            return 0;
-        }
-        if (!task.out) {
-            if (TransferClient.stopIn(task.player, task.file) == 0) {
-                source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, task.player + " in:" + task.file)));
-                return 0;
-            }
-            return 1;
-        }
-        List<ShareRegistry.Entry> matches = owned(task.file);
-        if (matches.isEmpty()) {
-            source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, "out:" + task.file)));
-            return 0;
-        }
-        for (ShareRegistry.Entry entry : matches) {
-            String name = entry.name();
-            ShareRegistry.remove(entry);
-            HttpFileServer.abort(entry.id);
-            source.sendFeedback(Component.literal(String.format(Msg.STOP_ONE, name)));
         }
         return 1;
     }

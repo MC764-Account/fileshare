@@ -7,7 +7,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 
 public class FileShareMod implements ClientModInitializer {
-    public static final String MOD_ID = "fileshare";
+    public static final String MOD_ID = "sharefiles";
 
     private static Path base;
 

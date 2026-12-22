@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.7'
 }
 
-version = '1.0.1+26.4.1'
+version = '1.0.2+26.4'
 group = 'com.mcqmh'
 
 base {

@@ -62,7 +62,14 @@ public final class TransferClient {
     }
 
     public static void start(ShareCode.Info info, Path dir) {
-        POOL.submit(() -> download(info, dir));
+        Queue.Item item = Queue.add();
+        POOL.submit(() -> {
+            try {
+                download(info, dir, item);
+            } finally {
+                Queue.remove(item);
+            }
+        });
     }
 
     public static boolean running() {
@@ -113,6 +120,37 @@ public final class TransferClient {
                 drop(handle);
                 count++;
             }
+        }
+        return count;
+    }
+
+    public static int pauseAll() {
+        int count = 0;
+        for (Handle handle : ACTIVE.values()) {
+            if (!handle.pause) {
+                handle.pause = true;
+                close(handle);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public static int resumeAll() {
+        return resumeIn("*", "*");
+    }
+
+    public static int stopAll() {
+        int count = 0;
+        for (Handle handle : ACTIVE.values()) {
+            handle.cancel = true;
+            close(handle);
+            count++;
+        }
+        for (Handle handle : new java.util.ArrayList<>(HELD.values())) {
+            HELD.remove(handle.name);
+            drop(handle);
+            count++;
         }
         return count;
     }
@@ -198,7 +236,10 @@ public final class TransferClient {
         }
     }
 
-    private static void download(ShareCode.Info info, Path dir) {
+    private static void download(ShareCode.Info info, Path dir, Queue.Item item) {
+        if (item.cancelled) {
+            return;
+        }
         Msg.chat(Msg.CONNECTING);
         try {
             String who = URLEncoder.encode(self(), StandardCharsets.UTF_8);
@@ -234,6 +275,8 @@ public final class TransferClient {
                 total = Long.parseLong(head.headers().firstValue("X-File-Size").orElse("0"));
             } catch (NumberFormatException ignored) {
             }
+            item.name = name;
+            item.owner = owner(head);
             Msg.chat(String.format(Msg.DOWNLOADING, name));
             Files.createDirectories(dir);
             Path target = dir.resolve(name);
@@ -267,6 +310,7 @@ public final class TransferClient {
             Handle handle = new Handle(name, info, dir, owner);
             handle.written = offset;
             ACTIVE.put(name, handle);
+            item.getting = true;
             long written = offset;
             long markTime = System.currentTimeMillis();
             long markBytes = written;
@@ -286,7 +330,7 @@ public final class TransferClient {
                     long now = System.currentTimeMillis();
                     if (now - markTime >= 400L) {
                         double speed = (written - markBytes) * 1000.0 / Math.max(1L, now - markTime);
-                        Msg.bar(Msg.green(progress(written, total, speed)));
+                        Msg.bar(Msg.green(progress(item, name, written, total, speed)));
                         markTime = now;
                         markBytes = written;
                     }
@@ -312,7 +356,7 @@ public final class TransferClient {
                 int tail = status(uri);
                 if (tail == 404) {
                     Files.deleteIfExists(part);
-                    Msg.chat(String.format(Msg.CANCELLED, owner.isEmpty() ? Msg.OWNER : owner));
+                    Msg.chat(String.format(Msg.CANCELLED, owner.isEmpty() ? Msg.OWNER : owner, name));
                     return;
                 }
                 if (tail == 503) {
@@ -340,13 +384,24 @@ public final class TransferClient {
         }
     }
 
-    private static String progress(long done, long total, double speed) {
-        String rate = String.format(Locale.ROOT, "%.1f MB/s", speed / 1048576.0);
-        if (total <= 0L) {
-            return Msg.size(done) + "  " + rate;
+    private static String progress(Queue.Item item, String name, long done, long total, double speed) {
+        StringBuilder line = new StringBuilder(name).append("  ");
+        if (total > 0L) {
+            line.append(Msg.compactSize(done)).append('/').append(Msg.compactSize(total));
+        } else {
+            line.append(Msg.compactSize(done));
         }
-        long percent = Math.min(100L, done * 100L / total);
-        return percent + "%  " + Msg.size(done) + " / " + Msg.size(total) + "  " + rate;
+        line.append("  ").append(String.format(Locale.ROOT, "%.0fMB/s", speed / 1048576.0));
+        if (total > 0L) {
+            long percent = Math.min(100L, done * 100L / total);
+            line.append("  ").append(String.format(Locale.ROOT, "%03d%%", percent));
+        }
+        int size = Queue.size();
+        if (size > 1) {
+            int rank = Queue.rank(item);
+            line.append("  ").append(rank).append('-').append(size);
+        }
+        return line.toString();
     }
 
     private static String sanitize(String name) {

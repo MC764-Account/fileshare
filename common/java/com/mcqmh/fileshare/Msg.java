@@ -14,7 +14,7 @@ public final class Msg {
     public static final String PAUSE = "Pause. Shares are kept.";
     public static final String STOP = "Stop. Shares are cleared.";
     public static final String BAD_CODE = "Invalid share code.";
-    public static final String NOT_SHARED = "File is not shared.";
+    public static final String NOT_SHARED = "Cannot find the share.";
     public static final String NO_FILE = "File not found.";
     public static final String CONNECTING = "Connecting...";
     public static final String DOWNLOAD_FAIL = "Download Failed!";
@@ -23,9 +23,9 @@ public final class Msg {
     public static final String SERVER_FAIL = "File transfer assistant is unavailable.";
     public static final String NO_PLAYER = "Could not send the invite.";
     public static final String SENT = "Invite sent to %s.";
-    public static final String GETTING = "%s is getting your file: %s";
+    public static final String GETTING = "%s is getting %s from you.";
     public static final String DOWNLOADING = "Downloading \"%s\"...";
-    public static final String CANCELLED = "%s cancelled the share.";
+    public static final String CANCELLED = "%s cancelled the share of %s.";
     public static final String OWNER = "The owner";
     public static final String RESUME = "Resume. Shares are served again.";
     public static final String IP_SET = "Advertised address: %s:%s";
@@ -38,6 +38,14 @@ public final class Msg {
     public static final String RESUME_IN = "Resume. %s continues.";
     public static final String STOP_IN = "Stop. %s cancelled.";
     public static final String NO_TASK = "Nothing matches %s.";
+    public static final String NO_TASK_NUMBER = "No task %s.";
+    public static final String NO_TASKS = "No tasks are being downloaded.";
+    public static final String DENIED = "You denied %s.";
+    public static final String NOTHING_DOWNLOADING = "Nothing is downloading.";
+    public static final String ALL_PAUSED = "All tasks paused.";
+    public static final String ALL_RESUMED = "All tasks resumed.";
+    public static final String ALL_CANCELLED = "All tasks cancelled.";
+    public static final String BAD_SELECTOR = "Use <player> in:<file>, @a or @task <number>.";
     public static final String PAUSE_ALREADY = "%s is already paused.";
     public static final String BAD_TASK = "Use out:<file> or <player> in:<file>.";
     public static final String PAUSED_OWNER = "%s paused the share.";
@@ -93,6 +101,21 @@ public final class Msg {
                 .withColor(ChatFormatting.AQUA)
                 .withClickEvent(Compat.copy(value))
                 .withHoverEvent(Compat.tip(Component.literal("Click to copy"))));
+    }
+
+    public static String compactSize(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + "B";
+        }
+        String[] units = {"KB", "MB", "GB", "TB"};
+        double value = bytes;
+        int unit = -1;
+        while (value >= 1024.0 && unit < units.length - 1) {
+            value /= 1024.0;
+            unit++;
+        }
+        String pattern = value >= 100.0 ? "%.0f%s" : value >= 10.0 ? "%.1f%s" : "%.2f%s";
+        return String.format(Locale.ROOT, pattern, value, units[unit]);
     }
 
     public static String size(long bytes) {

@@ -23,7 +23,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 public final class HttpFileServer {
     private static final Map<Long, Set<HttpExchange>> ACTIVE = new ConcurrentHashMap<>();
@@ -218,7 +220,11 @@ public final class HttpFileServer {
             }
             tracked = id;
             ACTIVE.computeIfAbsent(id, key -> ConcurrentHashMap.newKeySet()).add(exchange);
-            Msg.chat(String.format(Msg.GETTING, who(exchange), entry.path));
+            Msg.chat(Component.literal(String.format(Msg.GETTING, who(exchange), entry.name()))
+                    .append(Component.literal("[Deny]").withStyle(style -> style
+                            .withColor(ChatFormatting.RED)
+                            .withClickEvent(Compat.run("/sharefiles deny " + entry.name()))
+                            .withHoverEvent(Compat.tip(Component.literal("Stop this transfer"))))));
             exchange.sendResponseHeaders(partial ? 206 : 200, length);
             try (OutputStream out = exchange.getResponseBody();
                  FileChannel channel = FileChannel.open(source, StandardOpenOption.READ)) {
