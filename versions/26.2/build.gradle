@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.7'
 }
 
-version = '1.0.2+26.2'
+version = '1.0.3+26.2'
 group = 'com.mcqmh'
 
 base {
@@ -16,7 +16,7 @@ repositories {
 dependencies {
     minecraft "com.mojang:minecraft:26.2"
     implementation "net.fabricmc:fabric-loader:0.20.1"
-    implementation "net.fabricmc.fabric-api:fabric-api:0.161.2+26.2"
+    implementation "net.fabricmc.fabric-api:fabric-api:0.152.1+26.2"
 }
 
 sourceSets {

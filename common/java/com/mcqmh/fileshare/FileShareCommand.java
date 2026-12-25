@@ -45,8 +45,13 @@ public final class FileShareCommand {
                 .then(Compat.lit("status").executes(FileShareCommand::status))
                 .then(Compat.lit("list").executes(FileShareCommand::list))
                 .then(Compat.lit("deny")
-                        .then(Compat.arg("file", StringArgumentType.greedyString())
-                                .executes(FileShareCommand::deny)))
+                        .then(Compat.arg("player", StringArgumentType.word())
+                                .then(Compat.arg("file", StringArgumentType.greedyString())
+                                        .executes(context -> policy(context, false)))))
+                .then(Compat.lit("allow")
+                        .then(Compat.arg("player", StringArgumentType.word())
+                                .then(Compat.arg("file", StringArgumentType.greedyString())
+                                        .executes(context -> policy(context, true)))))
                 .then(action("pause"))
                 .then(action("resume"))
                 .then(action("cancel")));
@@ -148,6 +153,18 @@ public final class FileShareCommand {
             return 0;
         }
         String raw = StringArgumentType.getString(context, "path");
+        String mode = null;
+        String player = null;
+        String[] tokens = raw.trim().split("\\s+");
+        if (tokens.length >= 3) {
+            String penultimate = tokens[tokens.length - 2];
+            if (penultimate.equalsIgnoreCase("allow") || penultimate.equalsIgnoreCase("deny")) {
+                mode = penultimate.toLowerCase(Locale.ROOT);
+                player = tokens[tokens.length - 1];
+                String[] pathTokens = java.util.Arrays.copyOfRange(tokens, 0, tokens.length - 2);
+                raw = String.join(" ", pathTokens);
+            }
+        }
         Path target = ShareRegistry.resolve(raw);
         if (target == null || !Files.isRegularFile(target)) {
             source.sendFeedback(Component.literal(Msg.NO_FILE));
@@ -165,6 +182,14 @@ public final class FileShareCommand {
             }
             ShareRegistry.retarget(entry, Net.pick(), HttpFileServer.port());
             ShareRegistry.setPaused(ShareRegistry.byId(entry.id), false);
+            if (mode != null && player != null) {
+                if (mode.equals("allow")) {
+                    Approval.allow(entry.id, player);
+                } else {
+                    Approval.deny(entry.id, player);
+                    HttpFileServer.abort(entry.id, player);
+                }
+            }
             source.sendFeedback(Component.literal(entry.name() + " is shared.Key:")
                     .append(Msg.code(ShareRegistry.codeOf(entry))));
             return 1;
@@ -298,21 +323,28 @@ public final class FileShareCommand {
         return 1;
     }
 
-    private static int deny(CommandContext<FabricClientCommandSource> context) {
+    private static int policy(CommandContext<FabricClientCommandSource> context, boolean allow) {
         FabricClientCommandSource source = context.getSource();
+        String player = StringArgumentType.getString(context, "player");
         String file = StringArgumentType.getString(context, "file");
-        int count = 0;
+        ShareRegistry.Entry found = null;
         for (ShareRegistry.Entry entry : ShareRegistry.all()) {
-            if (!Wild.match(file, entry.name()) && !Wild.match(file, entry.path)) {
-                continue;
+            if (Wild.match(file, entry.name()) || Wild.match(file, entry.path)) {
+                found = entry;
+                break;
             }
-            HttpFileServer.abort(entry.id);
-            count++;
-            source.sendFeedback(Component.literal(String.format(Msg.DENIED, entry.name())));
         }
-        if (count == 0) {
+        if (found == null) {
             source.sendFeedback(Component.literal(String.format(Msg.NO_TASK, file)));
             return 0;
+        }
+        if (allow) {
+            Approval.allow(found.id, player);
+            source.sendFeedback(Component.literal("Allowed " + player + " to get " + found.name() + "."));
+        } else {
+            Approval.deny(found.id, player);
+            HttpFileServer.abort(found.id, player);
+            source.sendFeedback(Component.literal("Denied " + player + " on " + found.name() + "."));
         }
         return 1;
     }

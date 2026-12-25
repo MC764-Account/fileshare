@@ -28,7 +28,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 public final class HttpFileServer {
-    private static final Map<Long, Set<HttpExchange>> ACTIVE = new ConcurrentHashMap<>();
+    private static final Map<Long, Map<String, HttpExchange>> ACTIVE = new ConcurrentHashMap<>();
 
     private static HttpServer server;
     private static ExecutorService pool;
@@ -83,16 +83,20 @@ public final class HttpFileServer {
         return bound > 0 ? bound : Config.port;
     }
 
-    public static void abort(long id) {
-        Set<HttpExchange> live = ACTIVE.remove(id);
+    public static void abort(long id, String who) {
+        Map<String, HttpExchange> live = ACTIVE.get(id);
         if (live == null) {
             return;
         }
-        for (HttpExchange exchange : live) {
+        HttpExchange exchange = live.remove(who);
+        if (exchange != null) {
             try {
                 exchange.close();
             } catch (Exception ignored) {
             }
+        }
+        if (live.isEmpty()) {
+            ACTIVE.remove(id);
         }
     }
 
@@ -121,6 +125,7 @@ public final class HttpFileServer {
 
     private static void handle(HttpExchange exchange) throws IOException {
         Long tracked = null;
+        String who = null;
         try {
             String method = exchange.getRequestMethod();
             String path = exchange.getRequestURI().getPath();
@@ -168,6 +173,28 @@ public final class HttpFileServer {
                         out.write(body);
                     }
                 }
+                return;
+            }
+            who = who(exchange);
+            final String requester = who;
+            Approval.State state = Approval.state(entry.id, who);
+            if (state == Approval.State.DENIED) {
+                exchange.getResponseHeaders().add("X-File-Name", URLEncoder.encode(entry.name(), StandardCharsets.UTF_8));
+                exchange.getResponseHeaders().add("X-Owner", URLEncoder.encode(owner(), StandardCharsets.UTF_8));
+                exchange.sendResponseHeaders(403, -1);
+                return;
+            }
+            if (state == Approval.State.PENDING) {
+                if (Approval.expired(entry.id, who, 180_000L)) {
+                    Approval.clear(entry.id, who);
+                }
+                boolean fresh = Approval.pending(entry.id, who);
+                if (fresh) {
+                    prompt(who, entry);
+                }
+                exchange.getResponseHeaders().add("X-File-Name", URLEncoder.encode(entry.name(), StandardCharsets.UTF_8));
+                exchange.getResponseHeaders().add("X-Owner", URLEncoder.encode(owner(), StandardCharsets.UTF_8));
+                exchange.sendResponseHeaders(425, -1);
                 return;
             }
             long total = Files.size(source);
@@ -219,11 +246,11 @@ public final class HttpFileServer {
                 return;
             }
             tracked = id;
-            ACTIVE.computeIfAbsent(id, key -> ConcurrentHashMap.newKeySet()).add(exchange);
-            Msg.chat(Component.literal(String.format(Msg.GETTING, who(exchange), entry.name()))
+            ACTIVE.computeIfAbsent(id, key -> new ConcurrentHashMap<>()).put(requester, exchange);
+            Msg.chat(Component.literal(String.format(Msg.GETTING, requester, entry.name()))
                     .append(Component.literal("[Deny]").withStyle(style -> style
                             .withColor(ChatFormatting.RED)
-                            .withClickEvent(Compat.run("/sharefiles deny " + entry.name()))
+                            .withClickEvent(Compat.run("/sharefiles deny " + requester + " " + entry.name()))
                             .withHoverEvent(Compat.tip(Component.literal("Stop this transfer"))))));
             exchange.sendResponseHeaders(partial ? 206 : 200, length);
             try (OutputStream out = exchange.getResponseBody();
@@ -245,10 +272,10 @@ public final class HttpFileServer {
             }
         } catch (Exception ignored) {
         } finally {
-            if (tracked != null) {
-                Set<HttpExchange> live = ACTIVE.get(tracked);
+            if (tracked != null && who != null) {
+                Map<String, HttpExchange> live = ACTIVE.get(tracked);
                 if (live != null) {
-                    live.remove(exchange);
+                    live.remove(who);
                     if (live.isEmpty()) {
                         ACTIVE.remove(tracked);
                     }
@@ -256,6 +283,19 @@ public final class HttpFileServer {
             }
             exchange.close();
         }
+    }
+
+    private static void prompt(String who, ShareRegistry.Entry entry) {
+        String file = entry.name();
+        Component agree = Component.literal("[Agree]").withStyle(style -> style
+                .withColor(ChatFormatting.GREEN)
+                .withClickEvent(Compat.run("/sharefiles allow " + who + " " + file))
+                .withHoverEvent(Compat.tip(Component.literal("Allow this download"))));
+        Component deny = Component.literal("[Deny]").withStyle(style -> style
+                .withColor(ChatFormatting.RED)
+                .withClickEvent(Compat.run("/sharefiles deny " + who + " " + file))
+                .withHoverEvent(Compat.tip(Component.literal("Reject this download"))));
+        Msg.chat(Component.literal(who + " wants to get your file (" + file + "). ").append(agree).append(deny));
     }
 
     private static String owner() {

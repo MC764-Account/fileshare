@@ -26,6 +26,9 @@ public final class Msg {
     public static final String GETTING = "%s is getting %s from you.";
     public static final String DOWNLOADING = "Downloading \"%s\"...";
     public static final String CANCELLED = "%s cancelled the share of %s.";
+    public static final String WAITING = "Waiting for %s's agree...";
+    public static final String DECLINED = "%s declined to send you %s.";
+    public static final String TIMEOUT = "%s didn't respond to your request for %s.";
     public static final String OWNER = "The owner";
     public static final String RESUME = "Resume. Shares are served again.";
     public static final String IP_SET = "Advertised address: %s:%s";
@@ -75,6 +78,9 @@ public final class Msg {
     }
 
     public static void bar(Component text) {
+        if (!Config.hudVisible && !Keys.peek()) {
+            return;
+        }
         try {
             Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {

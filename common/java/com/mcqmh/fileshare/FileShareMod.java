@@ -22,6 +22,7 @@ public class FileShareMod implements ClientModInitializer {
         }
         Runtime.getRuntime().addShutdownHook(new Thread(Upnp::removeAll, "fileshare-shutdown"));
         Invite.register();
+        Keys.register();
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> FileShareCommand.register(dispatcher));
     }
 

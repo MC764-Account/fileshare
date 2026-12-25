@@ -256,6 +256,28 @@ public final class TransferClient {
                 Msg.chat(String.format(Msg.PAUSED_OWNER, owner(head)));
                 return;
             }
+            if (head.statusCode() == 403) {
+                Msg.chat(String.format(Msg.DECLINED, owner(head), headerName(head, "the file")));
+                return;
+            }
+            if (head.statusCode() == 425) {
+                head = waitForAgreement(uri, head, item);
+                if (head == null) {
+                    return;
+                }
+            }
+            if (head.statusCode() == 404) {
+                Msg.chat(Msg.NOT_SHARED);
+                return;
+            }
+            if (head.statusCode() == 503) {
+                Msg.chat(String.format(Msg.PAUSED_OWNER, owner(head)));
+                return;
+            }
+            if (head.statusCode() == 403) {
+                Msg.chat(String.format(Msg.DECLINED, owner(head), headerName(head, "the file")));
+                return;
+            }
             if (head.statusCode() / 100 != 2) {
                 Msg.chat(Msg.DOWNLOAD_FAIL);
                 return;
@@ -363,6 +385,10 @@ public final class TransferClient {
                     Msg.chat(String.format(Msg.PAUSED_OWNER, owner.isEmpty() ? Msg.OWNER : owner));
                     return;
                 }
+                if (tail == 403) {
+                    Msg.chat(String.format(Msg.DECLINED, owner.isEmpty() ? Msg.OWNER : owner, name));
+                    return;
+                }
                 Msg.chat(Msg.DOWNLOAD_FAIL);
                 return;
             }
@@ -373,8 +399,41 @@ public final class TransferClient {
         }
     }
 
-    private static int status(URI uri) {
+    private static HttpResponse<Void> waitForAgreement(URI uri, HttpResponse<Void> first, Queue.Item item) throws InterruptedException, java.io.IOException {
+        long deadline = System.currentTimeMillis() + 180_000L;
+        String owner = owner(first);
+        String name = headerName(first, "");
+        Msg.chat(String.format(Msg.WAITING, owner.isEmpty() ? Msg.OWNER : owner));
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(3000L);
+            if (item.cancelled) {
+                return null;
+            }
+            HttpResponse<Void> head = CLIENT.send(
+                    HttpRequest.newBuilder(uri).method("HEAD", HttpRequest.BodyPublishers.noBody()).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            int status = head.statusCode();
+            if (status == 200 || status == 206 || status == 403 || status == 404 || status == 503) {
+                return head;
+            }
+        }
+        Msg.chat(String.format(Msg.TIMEOUT, owner.isEmpty() ? Msg.OWNER : owner, name.isEmpty() ? "the file" : name));
+        return null;
+    }
+
+    private static String headerName(HttpResponse<?> response, String fallback) {
+        String value = response.headers().firstValue("X-File-Name").orElse("");
+        if (value.isEmpty()) {
+            return fallback;
+        }
         try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return value;
+        }
+    }
+
+    private static int status(URI uri) {        try {
             HttpResponse<Void> head = CLIENT.send(
                     HttpRequest.newBuilder(uri).method("HEAD", HttpRequest.BodyPublishers.noBody()).build(),
                     HttpResponse.BodyHandlers.discarding());
@@ -394,7 +453,7 @@ public final class TransferClient {
         line.append("  ").append(String.format(Locale.ROOT, "%.0fMB/s", speed / 1048576.0));
         if (total > 0L) {
             long percent = Math.min(100L, done * 100L / total);
-            line.append("  ").append(String.format(Locale.ROOT, "%03d%%", percent));
+            line.append("  ").append(String.format(Locale.ROOT, "%d%%", percent));
         }
         int size = Queue.size();
         if (size > 1) {

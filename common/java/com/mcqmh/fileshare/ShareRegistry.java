@@ -184,7 +184,12 @@ public final class ShareRegistry {
         if (entry == null) {
             return false;
         }
-        return BY_ID.remove(entry.id) != null;
+        boolean removed = BY_ID.remove(entry.id) != null;
+        if (removed) {
+            Approval.clear(entry.id);
+            save();
+        }
+        return removed;
     }
 
     public static Collection<Entry> all() {

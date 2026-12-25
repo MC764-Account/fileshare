@@ -16,6 +16,7 @@ public final class Config {
     public static int port = 8720;
     public static String advertiseIp = "";
     public static String downloadDir = "";
+    public static boolean hudVisible = true;
 
     private Config() {
     }
@@ -35,6 +36,9 @@ public final class Config {
                     if (object.has("downloadDir")) {
                         downloadDir = object.get("downloadDir").getAsString();
                     }
+                    if (object.has("hudVisible")) {
+                        hudVisible = object.get("hudVisible").getAsBoolean();
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -53,6 +57,7 @@ public final class Config {
         object.addProperty("port", port);
         object.addProperty("advertiseIp", advertiseIp);
         object.addProperty("downloadDir", downloadDir);
+        object.addProperty("hudVisible", hudVisible);
         try {
             Files.createDirectories(file.getParent());
             Files.writeString(file, GSON.toJson(object), StandardCharsets.UTF_8);
